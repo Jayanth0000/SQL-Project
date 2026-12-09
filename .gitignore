@@ -1,0 +1,13 @@
+tools/
+data/*.db
+data/*.db-*
+data/*.tmp
+reports/
+*.zip
+*.log
+.env
+.env.*
+.idea/
+.vscode/
+*.key
+*.pem

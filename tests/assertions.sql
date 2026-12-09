@@ -1,0 +1,38 @@
+-- A failed CHECK makes sqlite exit nonzero because the runner sets .bail on.
+CREATE TEMP TABLE assertions(name TEXT PRIMARY KEY, ok INTEGER NOT NULL CHECK(ok=1));
+INSERT INTO assertions VALUES('eight books',(SELECT COUNT(*)=8 FROM books));
+INSERT INTO assertions VALUES('six members',(SELECT COUNT(*)=6 FROM members));
+INSERT INTO assertions VALUES('twelve physical copies',(SELECT COUNT(*)=12 FROM copies));
+INSERT INTO assertions VALUES('ten historical loans',(SELECT COUNT(*)=10 FROM loans));
+INSERT INTO assertions VALUES('five active loans',(SELECT COUNT(*)=5 FROM active_loans));
+INSERT INTO assertions VALUES('six available copies',(SELECT SUM(available_copies)=6 FROM book_availability));
+INSERT INTO assertions VALUES('retired copy excluded',(SELECT available_copies=1 FROM book_availability WHERE book_id=8));
+INSERT INTO assertions VALUES('two overdue loans',(SELECT COUNT(*)=2 FROM active_loans WHERE due_on<'2026-12-09'));
+INSERT INTO assertions VALUES('due today not overdue',(SELECT COUNT(*)=1 FROM active_loans WHERE due_on='2026-12-09'));
+INSERT INTO assertions VALUES('estimated fine is sixteen',(SELECT SUM(CAST(julianday('2026-12-09')-julianday(due_on) AS INTEGER)*2)=16 FROM active_loans WHERE due_on<'2026-12-09'));
+INSERT INTO assertions VALUES('two members never borrowed',(SELECT COUNT(*)=2 FROM members m WHERE NOT EXISTS(SELECT 1 FROM loans l WHERE l.member_id=m.member_id)));
+INSERT INTO assertions VALUES('three waiting reservations',(SELECT COUNT(*)=3 FROM reservations WHERE status='WAITING'));
+INSERT INTO assertions VALUES('two coauthored books',(SELECT COUNT(*)=2 FROM (SELECT book_id FROM book_authors GROUP BY book_id HAVING COUNT(*)>1)));
+INSERT INTO assertions VALUES('three on-time returns',(SELECT COUNT(*)=3 FROM loans WHERE returned_on<=due_on));
+INSERT INTO assertions VALUES('two late returns',(SELECT COUNT(*)=2 FROM loans WHERE returned_on>due_on));
+SAVEPOINT checkout;
+INSERT INTO loans VALUES(100,2,5,'2026-12-09','2026-12-23',NULL);
+INSERT INTO assertions VALUES('checkout reduces availability',(SELECT available_copies=0 FROM book_availability WHERE book_id=1));
+UPDATE loans SET returned_on='2026-12-10' WHERE loan_id=100;
+INSERT INTO assertions VALUES('return restores availability',(SELECT available_copies=1 FROM book_availability WHERE book_id=1));
+SELECT 'PASS ' || name FROM assertions WHERE name LIKE '%availability';
+ROLLBACK TO checkout;
+RELEASE checkout;
+INSERT INTO assertions VALUES('rollback removed demo loan',(SELECT COUNT(*)=0 FROM loans WHERE loan_id=100));
+-- A book without copies is retained by the LEFT JOIN, with availability zero.
+SAVEPOINT empty_book;
+INSERT INTO books VALUES(99,'9780000000099','Unstocked Title','Databases',2026);
+INSERT INTO assertions VALUES('unstocked book included',(SELECT total_copies=0 AND available_copies=0 FROM book_availability WHERE book_id=99));
+SELECT 'PASS ' || name FROM assertions WHERE name='unstocked book included';
+ROLLBACK TO empty_book;
+RELEASE empty_book;
+SELECT 'PASS ' || name FROM assertions ORDER BY name;
+SELECT 'INTEGRITY ' || integrity_check FROM pragma_integrity_check;
+CREATE TEMP TABLE fk_check AS SELECT * FROM pragma_foreign_key_check;
+INSERT INTO assertions VALUES('foreign key integrity',(SELECT COUNT(*)=0 FROM fk_check));
+SELECT 'PASS foreign key integrity';
