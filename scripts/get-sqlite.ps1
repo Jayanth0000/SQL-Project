@@ -8,7 +8,13 @@ if (-not (Test-Path -LiteralPath $tool)) {
     try {
         Invoke-WebRequest 'https://www.sqlite.org/2026/sqlite-tools-win-x64-3550000.zip' -OutFile $archive -UseBasicParsing
         $expected = 'DC37D68B0009281E489531DBD76B078161E5D002A08056EC4F79E6E31542EBFE'
-        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+        # Use .NET directly so bootstrap works even when Get-FileHash is unavailable.
+        $sha256 = [Security.Cryptography.SHA256]::Create()
+        $stream = [IO.File]::OpenRead($archive)
+        try {
+            $actual = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
+        } finally { $stream.Dispose(); $sha256.Dispose() }
+        if ($actual -ne $expected) {
             throw 'SQLite package checksum mismatch; refusing to extract.'
         }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
